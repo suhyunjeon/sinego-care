@@ -5,8 +5,10 @@ const REMOTE_SAVE_DELAY_MS = 800;
 
 const tabs = [
   { id: "dashboard", label: "홈" },
+  { id: "inpatient", label: "입원차트" },
   { id: "cats", label: "고양이" },
   { id: "fluid", label: "수액" },
+  { id: "injection", label: "주사" },
   { id: "medication", label: "투약" },
   { id: "symptoms", label: "증상" },
   { id: "nutrition", label: "영양" },
@@ -22,6 +24,9 @@ const supportAccountText = "카카오뱅크 79423347182 / 전수현";
 const supportLink = "";
 const DEFAULT_CAT_LIMIT_PER_USER = 5;
 const MAX_CAT_LIMIT_PER_USER = 20;
+const CAT_PHOTO_MAX_SIZE = 480;
+const CAT_PHOTO_MAX_BYTES = 260 * 1024;
+const CAT_PHOTO_MIME_TYPE = "image/jpeg";
 
 const healthOptions = {
   kidney: {
@@ -104,7 +109,8 @@ const medicationPresets = [
   { key: "potassium", label: "칼륨보조제", category: "보조제", classification: "칼륨보조제" },
   { key: "cobalamin", label: "코발라민", category: "영양제", classification: "코발라민" },
   { key: "aminavast", label: "아미나바스트", category: "보조제", classification: "아미나바스트" },
-  { key: "liver-support", label: "간보조제", category: "보조제", classification: "간보조제" }
+  { key: "liver-support", label: "간보조제", category: "보조제", classification: "간보조제" },
+  { key: "heart-support", label: "심장보조제", category: "보조제", classification: "심장보조제" }
 ];
 
 const fluidTypeOptions = [
@@ -187,13 +193,234 @@ const weightTrendRanges = labTrendRanges;
 const reportRanges = labTrendRanges;
 const reportSectionOptions = [
   { key: "profile", label: "기본 정보" },
-  { key: "routines", label: "수액·투약 루틴" },
+  { key: "routines", label: "수액·주사·투약 루틴" },
   { key: "labs", label: "혈검 수치" },
   { key: "weight", label: "체중 기록" },
   { key: "symptoms", label: "증상 기록" },
   { key: "questions", label: "병원 질문" }
 ];
 const trendPointGapPx = 14;
+
+const menuHelpContent = {
+  dashboard: {
+    title: "오늘의 케어 도움말",
+    items: [
+      "오늘 예정된 수액, 주사, 투약 일정을 한 화면에서 확인하고 완료 처리합니다.",
+      "주사는 완료 전 실제 주사량을 조정해 그날 기록으로 남길 수 있습니다.",
+      "PDF 리포트는 병원 상담 전 최근 루틴과 기록을 정리할 때 사용하세요."
+    ]
+  },
+  inpatient: {
+    title: "입원차트 도움말",
+    items: [
+      "입원 환자의 시간대별 처치, 활력, 식이, 배뇨·배변 기록을 빠르게 입력합니다.",
+      "모바일에서는 빠른입력 패널로 항목과 시간을 선택한 뒤 결과를 저장합니다.",
+      "실제 병원 EMR을 대체하지 않고 내부 공유용 보조 기록으로 사용하는 메뉴입니다."
+    ]
+  },
+  cats: {
+    title: "고양이 도움말",
+    items: [
+      "각 고양이의 체중, 생년, BCS, 건강상태를 등록하면 다른 기록 메뉴와 연결됩니다.",
+      "당뇨, 심장질환, 신장질환 같은 건강상태를 체크해두면 케어 맥락을 한눈에 보기 쉽습니다.",
+      "프로필 삭제 시 해당 고양이의 케어 기록도 함께 정리되므로 신중히 확인하세요."
+    ]
+  },
+  fluid: {
+    title: "수액 도움말",
+    items: [
+      "처방받은 수액 종류, 1회 ml, 반복 간격과 시간을 스케줄로 저장합니다.",
+      "심장질환이 있거나 호흡 변화가 있는 아이는 수액량 판단을 반드시 병원 지시에 맞추세요.",
+      "수액팩, 바늘, 흡수 상태, 컨디션 변화는 메모에 남기면 병원 상담 때 도움이 됩니다."
+    ]
+  },
+  injection: {
+    title: "주사 도움말",
+    items: [
+      "인슐린처럼 시간은 정해져 있지만 실제 용량이 달라질 수 있는 주사를 기록합니다.",
+      "기본 주사량은 스케줄 기준값이고, 완료할 때 실제 주사량을 다시 입력해 저장할 수 있습니다.",
+      "혈당 기준, 증량·감량, 주사 중단은 담당 수의사의 지시를 우선하세요."
+    ]
+  },
+  medication: {
+    title: "투약 도움말",
+    items: [
+      "처방약, 영양제, 인흡착제, 식이섬유 등의 이름, 용량, 방법, 시간을 저장합니다.",
+      "체크리스트나 빠른 선택을 쓰면 자주 쓰는 보조제를 여러 개 한 번에 등록할 수 있습니다.",
+      "인흡착제처럼 간격이 중요한 항목은 다른 약과의 간격을 병원 지시에 맞춰 주세요."
+    ]
+  },
+  symptoms: {
+    title: "증상 도움말",
+    items: [
+      "구토, 설사, 변 색, 변 상태와 그날 컨디션 메모를 날짜별로 남깁니다.",
+      "분홍·혈색 구토, 검은변, 혈변 의심, 반복 설사처럼 위험 신호는 기록과 별개로 병원에 문의하세요.",
+      "식사 변화, 약 변경, 수액 후 반응을 함께 적으면 원인 추적에 도움이 됩니다."
+    ]
+  },
+  nutrition: {
+    title: "영양 도움말",
+    items: [
+      "사료 성분을 검색하거나 직접 입력해 DM 기준 변환과 하루 급여량을 계산합니다.",
+      "건식과 습식을 섞어 급여할 때 칼로리와 인 함량을 함께 비교할 수 있습니다.",
+      "치료식 선택과 제한 영양소 기준은 아이의 질환 단계와 병원 처방을 우선하세요."
+    ]
+  },
+  labs: {
+    title: "혈검 도움말",
+    items: [
+      "BUN, CREA, SDMA, 인, 전해질, CBC 등 주요 수치를 날짜별로 기록합니다.",
+      "텍스트 PDF는 자동 입력을 시도할 수 있고, 저장 전 수치와 단위를 꼭 확인하세요.",
+      "수치 변화는 추세 파악용이며 진단과 치료 결정은 담당 수의사와 상의해야 합니다."
+    ]
+  },
+  weight: {
+    title: "체중 도움말",
+    items: [
+      "체중과 식욕 메모를 날짜별로 남기고 최근 추세를 차트로 봅니다.",
+      "신장질환, 당뇨, 췌장염 아이는 체중 변화가 컨디션 신호가 될 수 있어 주기 기록이 좋습니다.",
+      "급격한 감소나 식욕 저하는 기록만 하지 말고 병원 상담을 우선하세요."
+    ]
+  },
+  board: {
+    title: "자료실 도움말",
+    items: [
+      "회원들이 케어 자료, 경험, 링크를 올리고 의견을 남기는 공간입니다.",
+      "등록한 자료는 관리자 승인 후 다른 회원에게 공개됩니다.",
+      "개인정보, 병원 실명 비방, 처방 강요처럼 민감한 내용은 올리지 않도록 주의하세요."
+    ]
+  },
+  support: {
+    title: "후원 도움말",
+    items: [
+      "서비스 운영비와 서버비 후원 안내를 확인하는 메뉴입니다.",
+      "후원 여부는 회원 승인이나 서비스 이용 가능 여부에 영향을 주지 않습니다.",
+      "후원금은 무료 서비스를 안정적으로 유지하는 운영비로 사용됩니다."
+    ]
+  },
+  privacy: {
+    title: "개인정보 도움말",
+    items: [
+      "서비스 이용 중 저장되는 계정, 고양이 프로필, 케어 기록의 처리 기준을 확인합니다.",
+      "자료실과 서버 저장 기능은 로그인한 승인 회원 기준으로 동작합니다.",
+      "공용 기기에서는 사용 후 로그아웃하고, 민감한 병원 기록 공유에 주의하세요."
+    ]
+  }
+};
+
+const inpatientHours = Array.from({ length: 24 }, (_, index) => index);
+const inpatientChartRows = [
+  { key: "weight", label: "체중", group: "vital" },
+  { key: "temp", label: "체온", group: "vital" },
+  { key: "bp", label: "혈압", group: "vital" },
+  { key: "pulse", label: "심박수/Murmur", group: "vital" },
+  { key: "resp", label: "호흡수", group: "vital" },
+  { key: "vomit", label: "Vomit", group: "output" },
+  { key: "feces", label: "Feces", group: "output" },
+  { key: "urine", label: "Urine", group: "output" },
+  { key: "diet", label: "K/d 네카라 풀고; 45g", group: "feed" },
+  { key: "water", label: "HS NO ADD", group: "fluid" },
+  { key: "cerenia", label: "cerenia 0.34ml IV SID", group: "med" },
+  { key: "nac", label: "NAC 2.4ml 4배희석 30분 IV TID", group: "med" },
+  { key: "metoclopramide", label: "Metoclopramide 0.2ml IV BID", group: "med" },
+  { key: "meropenem", label: "Meropenem 2ml SC TID", group: "med" },
+  { key: "po_appetite", label: "PO) 식욕촉진제 SID (AM)", group: "care" },
+  { key: "po_laminase", label: "PO) 라미나지 3ml BID", group: "care" },
+  { key: "po_pain", label: "PO) 진통제 BID (GABA)", group: "care" },
+  { key: "pressure", label: "압박배뇨", group: "care" },
+  { key: "twitching", label: "**Twitching 여부 확인: Y/N", group: "check" },
+  { key: "guardian", label: "보호자채널전송", group: "check" }
+];
+
+const inpatientQuickItems = [
+  { key: "weight", label: "체중", placeholder: "예: 5.5kg" },
+  { key: "temp", label: "체온", placeholder: "예: 38.6" },
+  { key: "bp", label: "혈압", placeholder: "예: 160" },
+  { key: "pulse", label: "심박수", placeholder: "예: 180" },
+  { key: "resp", label: "호흡수", placeholder: "예: 24" },
+  { key: "feces", label: "Feces", placeholder: "예: 정상(소량)" },
+  { key: "urine", label: "Urine", placeholder: "예: 정상뇨(혼탁)" },
+  { key: "twitching", label: "Twitching", placeholder: "예: Y / N" },
+  { key: "guardian", label: "보호자전송", placeholder: "예: 전송" }
+];
+
+const seedInpatients = [
+  {
+    id: "ip_7770",
+    chartNo: "7770",
+    name: "행운이",
+    guardian: "김*화",
+    species: "개",
+    breed: "포메라니안",
+    age: "14년 8개월",
+    sex: "중성화수컷",
+    ward: "강아지 ICU-1",
+    admitDay: 2,
+    weight: "5.5kg",
+    cc: "폐엽절제술hx, 흉수, 발열",
+    dx: "폐렴/흉수 모니터링",
+    doctor: "홍나은",
+    flags: ["CPR"],
+    room: "-",
+    date: "2026.09.03"
+  },
+  {
+    id: "ip_2161",
+    chartNo: "2161",
+    name: "미나",
+    guardian: "서*조",
+    species: "고양이",
+    breed: "MIX",
+    age: "15년 8개월",
+    sex: "중성화암컷",
+    ward: "고양이 ICU-1",
+    admitDay: 3,
+    weight: "3.26kg",
+    cc: "주호소를 입력하세요",
+    dx: "진단명을 입력하세요",
+    doctor: "김성규",
+    flags: ["CPR"],
+    room: "-",
+    date: "2026.09.03"
+  },
+  {
+    id: "ip_5947",
+    chartNo: "5947",
+    name: "코코",
+    guardian: "주*연",
+    species: "고양이",
+    breed: "MIX",
+    age: "7년 11개월",
+    sex: "중성화수컷",
+    ward: "고양이 ICU-2",
+    admitDay: 3,
+    weight: "4.8kg",
+    cc: "PSS, 방광결석 (OP:9/1), 간종양 의심",
+    dx: "방광결석 수술 후 케어",
+    doctor: "김남열",
+    flags: ["CPR"],
+    room: "-",
+    date: "2026.09.03"
+  }
+];
+
+const seedInpatientEntries = [
+  { patientId: "ip_2161", rowKey: "bp", hour: 3, value: "160", staff: "김성규" },
+  { patientId: "ip_2161", rowKey: "resp", hour: 3, value: "24", staff: "김성규" },
+  { patientId: "ip_2161", rowKey: "feces", hour: 3, value: "정상", staff: "김성규" },
+  { patientId: "ip_2161", rowKey: "diet", hour: 5, value: "1", staff: "김성규" },
+  { patientId: "ip_2161", rowKey: "meropenem", hour: 3, value: "✓", staff: "김성규" },
+  { patientId: "ip_2161", rowKey: "po_appetite", hour: 3, value: "✓", staff: "김성규" },
+  { patientId: "ip_2161", rowKey: "twitching", hour: 3, value: "N", staff: "김성규" },
+  { patientId: "ip_7770", rowKey: "weight", hour: 1, value: "5.5kg", staff: "홍나은" },
+  { patientId: "ip_7770", rowKey: "bp", hour: 3, value: "180", staff: "홍나은" },
+  { patientId: "ip_7770", rowKey: "resp", hour: 3, value: "24", staff: "홍나은" },
+  { patientId: "ip_7770", rowKey: "feces", hour: 1, value: "정상(소량)", staff: "홍나은" },
+  { patientId: "ip_7770", rowKey: "urine", hour: 1, value: "정상뇨(혼탁)", staff: "홍나은" },
+  { patientId: "ip_7770", rowKey: "pressure", hour: 1, value: "✓", staff: "홍나은" },
+  { patientId: "ip_7770", rowKey: "twitching", hour: 1, value: "Y (1분 이내)", staff: "홍나은" },
+  { patientId: "ip_7770", rowKey: "twitching", hour: 3, value: "N", staff: "홍나은" }
+];
 
 const PDFJS_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs";
 const PDFJS_WORKER_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.mjs";
@@ -383,6 +610,7 @@ let adminBoardCounts = { pending: 0, approved: 0, rejected: 0 };
 let adminBoardLoadedStatus = "";
 let adminBoardLoading = false;
 let adminBoardError = "";
+let catPhotoDraft = null;
 
 render();
 hydrateRemoteState();
@@ -440,6 +668,19 @@ document.addEventListener("change", (event) => {
   if (event.target.closest("#lab-pdf")) {
     handleLabPdfUpload(event.target);
   }
+  if (event.target.closest("#cat-photo")) {
+    handleCatPhotoUpload(event.target);
+  }
+  if (event.target.closest(".quick-input-panel [name='rowKey']")) {
+    state.quickInputKey = event.target.value;
+    saveState();
+    render();
+  }
+  if (event.target.closest(".quick-input-panel [name='hour']")) {
+    state.quickInputHour = Number(event.target.value);
+    saveState();
+    render();
+  }
 });
 
 document.addEventListener("input", (event) => {
@@ -457,9 +698,11 @@ function defaultState() {
     sessionUserId: null,
     pendingSignup: null,
     activeTab: "dashboard",
+    openMenuHelpId: "",
     activeCatId: null,
     editingCatId: null,
     editingFluidPlanId: null,
+    editingInjectionPlanId: null,
     editingMedicationPlanId: null,
     editingBoardPostId: null,
     editingBoardCommentId: null,
@@ -467,11 +710,23 @@ function defaultState() {
     cats: [],
     fluidPlans: [],
     fluidLogs: [],
+    injectionPlans: [],
+    injectionLogs: [],
     medicationPlans: [],
     medicationLogs: [],
     symptomLogs: [],
     labLogs: [],
     weightLogs: [],
+    inpatients: seedInpatients.map((patient) => ({ ...patient })),
+    inpatientEntries: seedInpatientEntries.map((entry) => ({ id: uid("ipentry"), createdAt: new Date().toISOString(), ...entry })),
+    activeInpatientId: "ip_2161",
+    inpatientStatus: "current",
+    inpatientSpecies: "all",
+    inpatientRole: "vet",
+    inpatientWard: "all",
+    inpatientMode: "chart",
+    quickInputKey: "bp",
+    quickInputHour: new Date().getHours(),
     customFoods: [],
     customResources: [],
     posts: [],
@@ -503,15 +758,28 @@ function loadState() {
       ...base,
       ...saved,
       pendingSignup: saved.pendingSignup && typeof saved.pendingSignup === "object" ? saved.pendingSignup : null,
+      openMenuHelpId: typeof saved.openMenuHelpId === "string" ? saved.openMenuHelpId : "",
       users: Array.isArray(saved.users) ? saved.users : [],
       cats: Array.isArray(saved.cats) ? saved.cats : [],
       fluidPlans: Array.isArray(saved.fluidPlans) ? saved.fluidPlans : [],
       fluidLogs: Array.isArray(saved.fluidLogs) ? saved.fluidLogs : [],
+      injectionPlans: Array.isArray(saved.injectionPlans) ? saved.injectionPlans : [],
+      injectionLogs: Array.isArray(saved.injectionLogs) ? saved.injectionLogs : [],
       medicationPlans: Array.isArray(saved.medicationPlans) ? saved.medicationPlans : [],
       medicationLogs: Array.isArray(saved.medicationLogs) ? saved.medicationLogs : [],
       symptomLogs: Array.isArray(saved.symptomLogs) ? saved.symptomLogs : [],
       labLogs: Array.isArray(saved.labLogs) ? saved.labLogs : [],
       weightLogs: Array.isArray(saved.weightLogs) ? saved.weightLogs : [],
+      inpatients: Array.isArray(saved.inpatients) && saved.inpatients.length ? saved.inpatients : base.inpatients,
+      inpatientEntries: Array.isArray(saved.inpatientEntries) && saved.inpatientEntries.length ? saved.inpatientEntries : base.inpatientEntries,
+      activeInpatientId: saved.activeInpatientId || base.activeInpatientId,
+      inpatientStatus: saved.inpatientStatus || base.inpatientStatus,
+      inpatientSpecies: saved.inpatientSpecies || base.inpatientSpecies,
+      inpatientRole: saved.inpatientRole || base.inpatientRole,
+      inpatientWard: saved.inpatientWard || base.inpatientWard,
+      inpatientMode: saved.inpatientMode || base.inpatientMode,
+      quickInputKey: saved.quickInputKey || base.quickInputKey,
+      quickInputHour: Number.isFinite(Number(saved.quickInputHour)) ? Number(saved.quickInputHour) : base.quickInputHour,
       customFoods: Array.isArray(saved.customFoods) ? saved.customFoods : [],
       customResources: Array.isArray(saved.customResources) ? saved.customResources : [],
       posts: Array.isArray(saved.posts) ? saved.posts : [],
@@ -735,7 +1003,7 @@ function render() {
   app.innerHTML = `
     <div class="app">
       ${renderHeader()}
-      <main class="main">${isAdmin ? renderAdminView() : renderView(active)}</main>
+      <main class="main">${isAdmin ? renderAdminView() : renderViewWithHelp(active)}</main>
       ${renderFooter()}
       ${renderScrollTopButton()}
       ${toastText ? `<div class="toast" role="status">${escapeHTML(toastText)}</div>` : ""}
@@ -763,6 +1031,49 @@ function render() {
       );
     }
   });
+}
+
+function renderViewWithHelp(active) {
+  const viewHTML = renderView(active);
+  const help = menuHelpContent[active];
+  if (!help) return viewHTML;
+  const titleEnd = viewHTML.indexOf("</section>");
+  if (titleEnd === -1) {
+    return `${renderMenuHelpToggle(active)}${renderMenuHelpPanel(active)}${viewHTML}`;
+  }
+  return `${viewHTML.slice(0, titleEnd)}${renderMenuHelpToggle(active)}${viewHTML.slice(titleEnd, titleEnd + 10)}${renderMenuHelpPanel(active)}${viewHTML.slice(titleEnd + 10)}`;
+}
+
+function renderMenuHelpToggle(menuId) {
+  const open = state.openMenuHelpId === menuId;
+  return `
+    <div class="view-help-actions">
+      <button
+        class="help-button menu-help-button ${open ? "is-active" : ""}"
+        type="button"
+        data-action="toggle-menu-help"
+        data-help-id="${escapeAttr(menuId)}"
+        aria-label="이 메뉴 도움말"
+        aria-expanded="${open}"
+      >?</button>
+    </div>
+  `;
+}
+
+function renderMenuHelpPanel(menuId) {
+  const help = menuHelpContent[menuId];
+  if (!help || state.openMenuHelpId !== menuId) return "";
+  return `
+    <section class="menu-help-panel" aria-label="${escapeAttr(help.title)}">
+      <div>
+        <strong>${escapeHTML(help.title)}</strong>
+        <ul>
+          ${help.items.map((item) => `<li>${escapeHTML(item)}</li>`).join("")}
+        </ul>
+      </div>
+      <button class="btn small secondary" type="button" data-action="toggle-menu-help" data-help-id="${escapeAttr(menuId)}">닫기</button>
+    </section>
+  `;
 }
 
 function renderScrollTopButton() {
@@ -858,8 +1169,10 @@ function renderView(active) {
   if (active === "support") return renderSupportView();
   if (active === "privacy") return renderPrivacyView();
   if (!currentUser()) return renderAuthView();
+  if (active === "inpatient") return renderInpatientView();
   if (active === "cats") return renderCatView();
   if (active === "fluid") return renderFluidView();
+  if (active === "injection") return renderInjectionView();
   if (active === "medication") return renderMedicationView();
   if (active === "symptoms") return renderSymptomsView();
   if (active === "nutrition") return renderNutritionView();
@@ -897,7 +1210,7 @@ function renderDashboardView() {
       <div>
         <h1>오늘의 케어</h1>
         <p class="view-date">${todayLabel}</p>
-        <p>수액, 투약·영양제, 식사, 체중 기록을 한 화면에서 확인합니다. ${renderCurrentCatText(activeCat)}</p>
+        <p>수액, 주사, 투약·영양제, 식사, 체중 기록을 한 화면에서 확인합니다. ${renderCurrentCatText(activeCat)}</p>
       </div>
       <div class="actions">
         <div class="report-help-wrap">
@@ -925,7 +1238,9 @@ function renderDashboardView() {
     <section class="grid four" aria-label="오늘 요약">
       <div class="metric good">
         <div class="metric-label">선택된 고양이</div>
-        <div class="metric-value">${activeCat ? escapeHTML(activeCat.name) : "없음"}</div>
+        <div class="metric-value selected-cat-value">
+          ${activeCat ? `${renderCatAvatar(activeCat, "compact")}<span>${escapeHTML(activeCat.name)}</span>` : "없음"}
+        </div>
         <div class="metric-note">${activeCat ? renderCatShortMeta(activeCat) : "프로필을 먼저 추가하세요"}</div>
       </div>
       <div class="metric">
@@ -1005,7 +1320,7 @@ function renderTodayCareChecklist(items, activeCat) {
                   : ""
               }`
             : `<div class="empty">
-                오늘 등록된 케어 일정이 없습니다. 수액이나 투약 스케줄을 만들면 이곳에서 바로 체크할 수 있어요.
+                오늘 등록된 케어 일정이 없습니다. 수액, 주사, 투약 스케줄을 만들면 이곳에서 바로 체크할 수 있어요.
               </div>`
         }
       </div>
@@ -1016,14 +1331,10 @@ function renderTodayCareChecklist(items, activeCat) {
 function renderTodayCareTask(item) {
   const done = isCareCompleted(item);
   const timeSlot = formatCareTimeSlot(item.time);
-  const actionName = done
-    ? item.kind === "medication"
-      ? "undo-medication-complete"
-      : "undo-fluid-complete"
-    : item.kind === "medication"
-      ? "complete-medication"
-      : "complete-fluid";
+  const actionName = getCareTaskAction(item, done);
   const spacingSensitive = item.kind === "medication" && isSpacingSensitiveMedication(item.plan);
+  const completedInjectionLog = item.kind === "injection" ? getInjectionLog(item.plan.id, item.date, item.time) : null;
+  const injectionLogKey = item.kind === "injection" ? getCareLogKey(item.plan.id, item.date, item.time) : "";
 
   return `
     <article class="care-task ${done ? "is-done" : ""}">
@@ -1035,18 +1346,38 @@ function renderTodayCareTask(item) {
         </div>
         <p>${escapeHTML(getCareTaskDetail(item))}</p>
         <div class="chips">
-          <span class="chip ${item.kind === "fluid" ? "blue" : "amber"}">${escapeHTML(item.kindLabel)}</span>
+          <span class="chip ${getCareKindChipClass(item.kind)}">${escapeHTML(item.kindLabel)}</span>
           <span class="chip care-slot ${timeSlot.className}">${escapeHTML(item.time)}</span>
           ${item.kind === "medication" ? `<span class="chip">${escapeHTML(item.plan.route)}</span>` : ""}
+          ${item.kind === "injection" ? `<span class="chip">${escapeHTML(item.plan.site || "주사")}</span>` : ""}
           ${spacingSensitive ? `<span class="chip hot">간격 주의</span>` : ""}
         </div>
       </div>
+      ${
+        item.kind === "injection"
+          ? `<label class="care-dose-inline">
+              <span>실제 주사량</span>
+              <input
+                class="control"
+                type="number"
+                min="0"
+                step="0.01"
+                inputmode="decimal"
+                value="${escapeAttr(completedInjectionLog?.doseAmount ?? item.plan.doseAmount ?? "")}"
+                data-injection-dose="${escapeAttr(injectionLogKey)}"
+                ${done ? "disabled" : ""}
+              />
+              <em>${escapeHTML(item.plan.doseUnit || "U")}</em>
+            </label>`
+          : ""
+      }
       <button
         class="btn small ${done ? "secondary" : "primary"}"
         data-action="${actionName}"
         data-plan-id="${escapeAttr(item.plan.id)}"
         data-date="${escapeAttr(item.date)}"
         data-time="${escapeAttr(item.time)}"
+        ${item.kind === "injection" ? `data-dose-input="${escapeAttr(injectionLogKey)}"` : ""}
       >
         ${done ? "되돌리기" : "했어요"}
       </button>
@@ -1054,14 +1385,373 @@ function renderTodayCareTask(item) {
   `;
 }
 
+function getCareTaskAction(item, done) {
+  const actions = {
+    fluid: ["complete-fluid", "undo-fluid-complete"],
+    injection: ["complete-injection", "undo-injection-complete"],
+    medication: ["complete-medication", "undo-medication-complete"]
+  };
+  const pair = actions[item.kind] || actions.fluid;
+  return done ? pair[1] : pair[0];
+}
+
+function getCareKindChipClass(kind) {
+  if (kind === "fluid") return "blue";
+  if (kind === "injection") return "hot";
+  return "amber";
+}
+
+function renderInpatientView() {
+  ensureInpatientState();
+  const patient = getActiveInpatient();
+  const filteredPatients = getFilteredInpatients();
+  const currentCount = state.inpatients.length;
+  const delayedCount = Math.max(0, state.inpatients.filter((item) => item.id !== patient?.id).length - 1);
+  const wards = getInpatientWardOptions();
+
+  return `
+    <section class="inpatient-shell" aria-label="동물병원 직원용 입원 차트">
+      <div class="inpatient-mobile-bar">
+        <button class="icon-button" type="button" aria-label="메뉴">☰</button>
+        <div class="inpatient-date">
+          <button class="icon-button" type="button" aria-label="전날">‹</button>
+          <strong>9월 3일 (목)</strong>
+          <button class="icon-button" type="button" aria-label="다음날">›</button>
+        </div>
+        <button class="icon-button" type="button" aria-label="알림">♢</button>
+      </div>
+
+      <div class="inpatient-status-tabs" role="tablist" aria-label="업무 상태">
+        ${[
+          ["delayed", "지연", delayedCount],
+          ["current", "현재", currentCount],
+          ["planned", "예정", 0],
+          ["done", "완료", 0]
+        ]
+          .map(
+            ([key, label, count]) => `
+              <button class="${state.inpatientStatus === key ? "is-active" : ""}" data-action="set-inpatient-status" data-status="${key}">
+                ${label}${count ? ` <span>${count}</span>` : ""}
+              </button>
+            `
+          )
+          .join("")}
+      </div>
+
+      <div class="inpatient-filters" aria-label="입원 환자 필터">
+        ${renderInpatientFilter("species", [
+          ["all", "전체"],
+          ["dog", "개"],
+          ["cat", "고양이"],
+          ["other", "기타"]
+        ])}
+        ${renderInpatientFilter("role", [
+          ["all", "전체 6"],
+          ["vet", "수의사 4"],
+          ["tech", "테크니션 0"],
+          ["diet", "식이 1"]
+        ])}
+        <div class="chip-row ward-row">
+          ${wards
+            .map(
+              (ward) => `
+                <button class="${state.inpatientWard === ward.value ? "is-active" : ""}" data-action="set-inpatient-filter" data-filter="ward" data-value="${escapeAttr(ward.value)}">
+                  ${escapeHTML(ward.label)}
+                </button>
+              `
+            )
+            .join("")}
+        </div>
+      </div>
+
+      <div class="inpatient-workspace">
+        <aside class="patient-queue" aria-label="입원 환자 목록">
+          <div class="queue-toolbar">
+            <strong>총 ${filteredPatients.length}건</strong>
+            <button class="btn small secondary" data-action="toggle-inpatient-mode">
+              ${state.inpatientMode === "list" ? "차트 보기" : "목록 보기"}
+            </button>
+          </div>
+          <div class="patient-cards">
+            ${filteredPatients.map(renderInpatientCard).join("")}
+          </div>
+        </aside>
+
+        <section class="patient-chart-panel">
+          ${patient ? renderInpatientPatientHeader(patient) : `<div class="empty">선택된 입원 환자가 없습니다.</div>`}
+          ${
+            patient && state.inpatientMode === "list"
+              ? renderInpatientTaskCards(patient)
+              : patient
+                ? `<div class="chart-and-input">
+                    ${renderInpatientChart(patient)}
+                    ${renderInpatientQuickInput(patient)}
+                  </div>`
+                : ""
+          }
+        </section>
+      </div>
+    </section>
+  `;
+}
+
+function renderInpatientFilter(filter, options) {
+  const selected = filter === "species" ? state.inpatientSpecies : state.inpatientRole;
+  return `
+    <div class="chip-row" aria-label="${filter}">
+      ${options
+        .map(
+          ([value, label]) => `
+            <button class="${selected === value ? "is-active" : ""}" data-action="set-inpatient-filter" data-filter="${filter}" data-value="${value}">
+              ${escapeHTML(label)}
+            </button>
+          `
+        )
+        .join("")}
+    </div>
+  `;
+}
+
+function renderInpatientCard(patient) {
+  const active = patient.id === state.activeInpatientId;
+  return `
+    <article class="patient-card ${active ? "is-active" : ""}">
+      <button type="button" data-action="select-inpatient" data-id="${escapeAttr(patient.id)}">
+        <span class="patient-card-main">
+          <span class="chart-no">#${escapeHTML(patient.chartNo)}</span>
+          <strong>${escapeHTML(patient.name)} <span>(${escapeHTML(patient.guardian)})</span></strong>
+          <small>${escapeHTML(patient.species)} / ${escapeHTML(patient.breed)} / ${escapeHTML(patient.age)} / ${escapeHTML(patient.sex)}</small>
+          <em>CC: ${escapeHTML(patient.cc)}</em>
+        </span>
+        <span class="patient-card-side">
+          <span>${escapeHTML(patient.admitDay)}일차</span>
+          <span>${escapeHTML(patient.ward)}</span>
+          <small>${escapeHTML(patient.doctor)}</small>
+        </span>
+      </button>
+    </article>
+  `;
+}
+
+function renderInpatientPatientHeader(patient) {
+  return `
+    <div class="inpatient-patient-header">
+      <div>
+        <div class="patient-title-line">
+          <span class="chart-no">#${escapeHTML(patient.chartNo)}</span>
+          <h1>${escapeHTML(patient.name)} (${escapeHTML(patient.guardian)})</h1>
+          <span class="chip">${escapeHTML(patient.flags.join(" · ") || "일반")}</span>
+        </div>
+        <p>${escapeHTML(patient.species)} / ${escapeHTML(patient.breed)} / ${escapeHTML(patient.age)} / ${escapeHTML(patient.sex)} / ${escapeHTML(patient.ward)}</p>
+        <p>CC: ${escapeHTML(patient.cc)} · DX: ${escapeHTML(patient.dx)}</p>
+      </div>
+      <div class="staff-badge">
+        <span>담당</span>
+        <strong>${escapeHTML(patient.doctor)}</strong>
+      </div>
+    </div>
+  `;
+}
+
+function renderInpatientChart(patient) {
+  const entries = getInpatientEntries(patient.id);
+  const nowHour = new Date().getHours();
+  return `
+    <div class="inpatient-chart-wrap" aria-label="${escapeAttr(patient.name)} 시간대별 입원 차트">
+      <table class="inpatient-chart">
+        <thead>
+          <tr>
+            <th class="chart-row-head">
+              <button class="jump-now" type="button" data-action="set-quick-hour" data-hour="${nowHour}">현재 시간으로 이동</button>
+            </th>
+            ${inpatientHours
+              .map(
+                (hour) => `
+                  <th class="${hour === nowHour ? "is-now" : ""}">
+                    <span>${hour === 0 ? "AM" : hour === 12 ? "PM" : ""}</span>${hour || 12}
+                  </th>
+                `
+              )
+              .join("")}
+          </tr>
+        </thead>
+        <tbody>
+          ${inpatientChartRows
+            .map(
+              (row) => `
+                <tr>
+                  <th class="chart-row-label group-${row.group}">${escapeHTML(row.label)}</th>
+                  ${inpatientHours
+                    .map((hour) => renderInpatientCell(patient, row, hour, entries))
+                    .join("")}
+                </tr>
+              `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    </div>
+    <div class="chart-scroll-note" aria-hidden="true"><span></span></div>
+  `;
+}
+
+function renderInpatientCell(patient, row, hour, entries) {
+  const entry = entries.find((item) => item.rowKey === row.key && item.hour === hour);
+  const nowHour = new Date().getHours();
+  return `
+    <td class="${hour === nowHour ? "is-now" : ""}">
+      <button
+        class="chart-cell ${entry ? "has-entry" : ""}"
+        type="button"
+        data-action="prepare-inpatient-cell"
+        data-patient-id="${escapeAttr(patient.id)}"
+        data-row-key="${escapeAttr(row.key)}"
+        data-hour="${hour}"
+        aria-label="${escapeAttr(`${row.label} ${hour}시`)}"
+      >
+        ${entry ? `<strong>${escapeHTML(entry.value)}</strong><small>${escapeHTML(entry.staff || patient.doctor)}</small>` : ""}
+      </button>
+    </td>
+  `;
+}
+
+function renderInpatientQuickInput(patient) {
+  const selectedRow = inpatientQuickItems.find((item) => item.key === state.quickInputKey) || inpatientQuickItems[0];
+  return `
+    <form class="quick-input-panel" data-form="inpatient-entry">
+      <input type="hidden" name="patientId" value="${escapeAttr(patient.id)}" />
+      <div class="quick-input-head">
+        <div>
+          <strong>빠른입력</strong>
+          <span>${escapeHTML(selectedRow.label)} · ${state.quickInputHour}시</span>
+        </div>
+        <button class="btn small secondary" type="button" data-action="clear-inpatient-cell">초기화</button>
+      </div>
+      <label class="form-field">
+        <span class="field-label">항목</span>
+        <select class="select" name="rowKey">
+          ${inpatientQuickItems
+            .map((item) => `<option value="${item.key}" ${item.key === state.quickInputKey ? "selected" : ""}>${escapeHTML(item.label)}</option>`)
+            .join("")}
+        </select>
+      </label>
+      <label class="form-field">
+        <span class="field-label">시간</span>
+        <select class="select" name="hour">
+          ${inpatientHours
+            .map((hour) => `<option value="${hour}" ${hour === state.quickInputHour ? "selected" : ""}>${hour}시</option>`)
+            .join("")}
+        </select>
+      </label>
+      <label class="form-field">
+        <span class="field-label">결과</span>
+        <input class="control quick-value-input" name="value" placeholder="${escapeAttr(selectedRow.placeholder)}" required />
+      </label>
+      <label class="form-field">
+        <span class="field-label">작성자</span>
+        <input class="control" name="staff" value="${escapeAttr(patient.doctor)}" />
+      </label>
+      <div class="number-pad" aria-label="숫자 빠른 입력">
+        ${["1", "2", "3", "4", "5", "6", "7", "8", "9", "-/+/.", "0", "저장"]
+          .map((value) =>
+            value === "저장"
+              ? `<button class="number-key save" type="submit">${value}</button>`
+              : `<button class="number-key" type="button" data-action="append-quick-value" data-value="${escapeAttr(value)}">${value}</button>`
+          )
+          .join("")}
+      </div>
+    </form>
+  `;
+}
+
+function renderInpatientTaskCards(patient) {
+  const entries = getInpatientEntries(patient.id);
+  const taskRows = inpatientChartRows.filter((row) => !["weight", "temp", "bp", "pulse", "resp"].includes(row.key));
+  return `
+    <div class="inpatient-task-grid">
+      ${taskRows
+        .slice(0, 8)
+        .map((row) => {
+          const count = entries.filter((entry) => entry.rowKey === row.key).length;
+          return `
+            <article class="inpatient-task-card">
+              <h2>${escapeHTML(row.label)}</h2>
+              <p>#${escapeHTML(patient.chartNo)} ${escapeHTML(patient.name)} (${escapeHTML(patient.guardian)})</p>
+              <span>${count ? `${count}회 기록됨` : "미기록"}</span>
+              <button class="btn small primary" data-action="prepare-inpatient-cell" data-patient-id="${escapeAttr(patient.id)}" data-row-key="${escapeAttr(row.key)}" data-hour="${new Date().getHours()}">진행하기 ›</button>
+            </article>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+function ensureInpatientState() {
+  if (!Array.isArray(state.inpatients) || !state.inpatients.length) {
+    state.inpatients = seedInpatients.map((patient) => ({ ...patient }));
+  }
+  if (!Array.isArray(state.inpatientEntries) || !state.inpatientEntries.length) {
+    state.inpatientEntries = seedInpatientEntries.map((entry) => ({ id: uid("ipentry"), createdAt: new Date().toISOString(), ...entry }));
+  }
+  if (!state.inpatients.some((patient) => patient.id === state.activeInpatientId)) {
+    state.activeInpatientId = state.inpatients[0]?.id || "";
+  }
+  state.quickInputHour = Math.min(23, Math.max(0, Number(state.quickInputHour) || 0));
+  if (!inpatientQuickItems.some((item) => item.key === state.quickInputKey)) {
+    state.quickInputKey = inpatientQuickItems[0].key;
+  }
+}
+
+function getActiveInpatient() {
+  ensureInpatientState();
+  return state.inpatients.find((patient) => patient.id === state.activeInpatientId) || state.inpatients[0] || null;
+}
+
+function getFilteredInpatients() {
+  ensureInpatientState();
+  return state.inpatients.filter((patient) => {
+    const speciesMatch =
+      state.inpatientSpecies === "all" ||
+      (state.inpatientSpecies === "cat" && patient.species === "고양이") ||
+      (state.inpatientSpecies === "dog" && patient.species === "개") ||
+      (state.inpatientSpecies === "other" && !["고양이", "개"].includes(patient.species));
+    const wardMatch = state.inpatientWard === "all" || patient.ward === state.inpatientWard;
+    return speciesMatch && wardMatch;
+  });
+}
+
+function getInpatientWardOptions() {
+  const wards = Array.from(new Set(state.inpatients.map((patient) => patient.ward))).filter(Boolean);
+  return [
+    { value: "all", label: `전체 ${state.inpatients.length}` },
+    ...wards.map((ward) => ({
+      value: ward,
+      label: `${ward} ${state.inpatients.filter((patient) => patient.ward === ward).length}`
+    }))
+  ];
+}
+
+function getInpatientEntries(patientId) {
+  return state.inpatientEntries
+    .filter((entry) => entry.patientId === patientId)
+    .sort((a, b) => a.hour - b.hour || a.rowKey.localeCompare(b.rowKey));
+}
+
 function getCareTaskTitle(item) {
   if (item.kind === "fluid") return item.plan.name || "수액";
+  if (item.kind === "injection") return item.plan.name || "주사";
   return item.plan.name || "투약";
 }
 
 function getCareTaskDetail(item) {
   if (item.kind === "fluid") {
     return `${item.plan.fluidType || "수액"} · ${formatNumber(item.plan.doseMl)} ml${item.plan.notes ? ` · ${item.plan.notes}` : ""}`;
+  }
+  if (item.kind === "injection") {
+    const log = getInjectionLog(item.plan.id, item.date, item.time);
+    const dose = log ? log.doseAmount : item.plan.doseAmount;
+    return `${item.plan.site || "주사"} · ${log ? "기록" : "기본"} ${formatNumber(dose, 2)} ${item.plan.doseUnit || "U"}${item.plan.notes ? ` · ${item.plan.notes}` : ""}`;
   }
   const spacingNote = isSpacingSensitiveMedication(item.plan) ? " · 다른 약과 간격은 병원 지시 우선" : "";
   return `${item.plan.category}${item.plan.classification ? ` · ${item.plan.classification}` : ""} · ${item.plan.dose}${spacingNote}${item.plan.notes ? ` · ${item.plan.notes}` : ""}`;
@@ -1092,6 +1782,7 @@ function renderCatView() {
             </div>
             <div class="actions">
               <button class="btn secondary" data-tab="fluid" ${activeCat ? "" : "disabled"}>수액</button>
+              <button class="btn secondary" data-tab="injection" ${activeCat ? "" : "disabled"}>주사</button>
               <button class="btn secondary" data-tab="medication" ${activeCat ? "" : "disabled"}>투약</button>
               <button class="btn secondary" data-tab="labs" ${activeCat ? "" : "disabled"}>혈검</button>
               <button class="btn secondary" data-tab="weight" ${activeCat ? "" : "disabled"}>체중</button>
@@ -1845,17 +2536,20 @@ function renderDashboardCatPanel() {
         </div>
         <article class="item is-active dashboard-cat-card">
           <div class="item-head">
-            <div>
-              <h3>${escapeHTML(activeCat.name)}</h3>
-              <p>${renderCatShortMeta(activeCat)}</p>
-              <div class="chips">
-                ${
-                  visibleHealth.length
-                    ? visibleHealth.map((key) => `<span class="chip">${escapeHTML(getHealthLabel(key))}</span>`).join("")
-                    : `<span class="chip">일반관리</span>`
-                }
-                ${remainingHealthCount ? `<span class="chip">+${remainingHealthCount}</span>` : ""}
-                <span class="chip amber">BCS ${activeCat.bcs}/9</span>
+            <div class="cat-summary">
+              ${renderCatAvatar(activeCat, "large")}
+              <div>
+                <h3>${escapeHTML(activeCat.name)}</h3>
+                <p>${renderCatShortMeta(activeCat)}</p>
+                <div class="chips">
+                  ${
+                    visibleHealth.length
+                      ? visibleHealth.map((key) => `<span class="chip">${escapeHTML(getHealthLabel(key))}</span>`).join("")
+                      : `<span class="chip">일반관리</span>`
+                  }
+                  ${remainingHealthCount ? `<span class="chip">+${remainingHealthCount}</span>` : ""}
+                  <span class="chip amber">BCS ${activeCat.bcs}/9</span>
+                </div>
               </div>
             </div>
           </div>
@@ -1891,6 +2585,7 @@ function renderCatPanel() {
   const editingCat = cats.find((cat) => cat.id === state.editingCatId) || null;
   const catLimit = getUserCatLimit(user);
   const reachedCatLimit = !editingCat && cats.length >= catLimit;
+  const catPhotoPreview = getCatPhotoPreview(editingCat);
   return `
     <section class="panel">
       <div class="panel-inner">
@@ -1917,6 +2612,18 @@ function renderCatPanel() {
             : `<form class="grid" data-form="cat" style="margin-top: 14px">
                 <input type="hidden" name="id" value="${escapeAttr(editingCat?.id || "")}" />
                 <div class="form-grid">
+                  <div class="form-field full">
+                    <span class="field-label">사진</span>
+                    <div class="cat-photo-uploader">
+                      ${renderCatPhotoPreview(catPhotoPreview, editingCat?.name || "")}
+                      <div class="cat-photo-controls">
+                        <label class="btn secondary small" for="cat-photo">사진 선택</label>
+                        <input class="sr-only" id="cat-photo" name="photoFile" type="file" accept="image/*" />
+                        <button class="btn small danger" type="button" data-action="remove-cat-photo" ${catPhotoPreview ? "" : "disabled"}>사진 삭제</button>
+                        <p class="field-help">프로필용 작은 이미지로 자동 압축해 저장합니다. 원본 사진은 저장하지 않습니다.</p>
+                      </div>
+                    </div>
+                  </div>
                   <div class="form-field">
                     <label for="cat-name">이름</label>
                     <input class="control" id="cat-name" name="name" value="${escapeAttr(editingCat?.name || "")}" required />
@@ -1979,12 +2686,15 @@ function renderCatItem(cat) {
   return `
     <article class="item ${active ? "is-active" : ""}">
       <div class="item-head">
-        <div>
-          <h3>${escapeHTML(cat.name)}</h3>
-          <p>${renderCatShortMeta(cat)}</p>
-          <div class="chips">
-            ${cat.health.length ? cat.health.map((key) => `<span class="chip">${escapeHTML(getHealthLabel(key))}</span>`).join("") : `<span class="chip">일반관리</span>`}
-            <span class="chip amber">BCS ${cat.bcs}/9</span>
+        <div class="cat-summary">
+          ${renderCatAvatar(cat)}
+          <div>
+            <h3>${escapeHTML(cat.name)}</h3>
+            <p>${renderCatShortMeta(cat)}</p>
+            <div class="chips">
+              ${cat.health.length ? cat.health.map((key) => `<span class="chip">${escapeHTML(getHealthLabel(key))}</span>`).join("") : `<span class="chip">일반관리</span>`}
+              <span class="chip amber">BCS ${cat.bcs}/9</span>
+            </div>
           </div>
         </div>
         <div class="actions">
@@ -1997,6 +2707,59 @@ function renderCatItem(cat) {
       </div>
     </article>
   `;
+}
+
+function getCatPhotoPreview(editingCat) {
+  const catId = editingCat?.id || "";
+  if (catPhotoDraft && catPhotoDraft.catId === catId) return catPhotoDraft.dataUrl || "";
+  return getSafeCatPhotoDataUrl(editingCat?.photoDataUrl);
+}
+
+function getSubmittedCatPhotoDataUrl(existingCat) {
+  const catId = existingCat?.id || "";
+  if (catPhotoDraft && catPhotoDraft.catId === catId) return catPhotoDraft.dataUrl || "";
+  return getSafeCatPhotoDataUrl(existingCat?.photoDataUrl);
+}
+
+function clearCatPhotoDraft() {
+  catPhotoDraft = null;
+}
+
+function renderCatAvatar(cat, className = "") {
+  const photoDataUrl = getSafeCatPhotoDataUrl(cat?.photoDataUrl);
+  const label = cat?.name ? `${cat.name} 사진` : "고양이 사진";
+  return `
+    <div class="cat-avatar ${className} ${photoDataUrl ? "has-photo" : ""}">
+      ${
+        photoDataUrl
+          ? `<img src="${escapeAttr(photoDataUrl)}" alt="${escapeAttr(label)}" loading="lazy" />`
+          : `<span>${escapeHTML(getCatInitial(cat?.name))}</span>`
+      }
+    </div>
+  `;
+}
+
+function renderCatPhotoPreview(photoDataUrl, catName = "") {
+  const safePhoto = getSafeCatPhotoDataUrl(photoDataUrl);
+  return `
+    <div class="cat-photo-preview ${safePhoto ? "has-photo" : ""}">
+      ${
+        safePhoto
+          ? `<img src="${escapeAttr(safePhoto)}" alt="${escapeAttr(catName ? `${catName} 사진 미리보기` : "고양이 사진 미리보기")}" />`
+          : `<span>사진 없음</span>`
+      }
+    </div>
+  `;
+}
+
+function getSafeCatPhotoDataUrl(value) {
+  const dataUrl = String(value || "");
+  if (!/^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(dataUrl)) return "";
+  return dataUrl;
+}
+
+function getCatInitial(name) {
+  return Array.from(String(name || "고양이").trim())[0] || "냥";
 }
 
 function renderHealthChoices(selected) {
@@ -2070,10 +2833,11 @@ function renderUpcomingPanel(upcoming) {
         <div class="panel-head">
           <div>
             <h2>다가오는 케어</h2>
-            <p>수액, 영양제, 투약 일정을 함께 봅니다.</p>
+            <p>수액, 주사, 영양제, 투약 일정을 함께 봅니다.</p>
           </div>
           <div class="actions">
             <button class="btn small secondary" data-tab="fluid">수액</button>
+            <button class="btn small secondary" data-tab="injection">주사</button>
             <button class="btn small secondary" data-tab="medication">투약</button>
           </div>
         </div>
@@ -2337,6 +3101,196 @@ function renderOccurrence(item) {
         data-plan-id="${escapeAttr(item.plan.id)}"
         data-date="${escapeAttr(item.date)}"
         data-time="${escapeAttr(item.time)}"
+      >
+        ${done ? "되돌리기" : "완료"}
+      </button>
+    </div>
+  `;
+}
+
+function renderInjectionView() {
+  const user = currentUser();
+  const activeCat = getActiveCat();
+  const plans = user
+    ? state.injectionPlans.filter((plan) => plan.userId === user.id && plan.active !== false && (!activeCat || plan.catId === activeCat.id))
+    : [];
+  const editingPlan = user
+    ? state.injectionPlans.find((plan) => plan.id === state.editingInjectionPlanId && plan.userId === user.id) || null
+    : null;
+  const formCatId = editingPlan?.catId || activeCat?.id;
+  const upcoming = user ? getUpcomingInjectionOccurrences({ limit: 18, catId: activeCat?.id }) : [];
+
+  return `
+    <section class="view-title">
+      <div>
+        <h1>주사 스케줄</h1>
+        <p>인슐린처럼 실제 주사량이 달라질 수 있는 케어를 시간별로 기록합니다. ${renderCurrentCatText(activeCat)}</p>
+      </div>
+    </section>
+    ${user ? "" : renderAuthPanel()}
+    <div class="grid sidebar">
+      <section class="panel">
+        <div class="panel-inner">
+          <div class="panel-head">
+            <div>
+              <h2>${editingPlan ? "스케줄 수정" : "스케줄 만들기"}</h2>
+              <p>${editingPlan ? `${escapeHTML(editingPlan.name)} 계획을 수정합니다.` : activeCat ? `${escapeHTML(activeCat.name)} 기준` : "고양이를 먼저 선택하세요"}</p>
+            </div>
+            ${editingPlan ? `<button class="btn small secondary" type="button" data-action="cancel-injection-edit">새 스케줄</button>` : ""}
+          </div>
+          <form class="grid" data-form="injection-plan">
+            <input type="hidden" name="id" value="${escapeAttr(editingPlan?.id || "")}" />
+            <div class="form-grid">
+              <div class="form-field">
+                <label for="injection-cat">고양이</label>
+                <select class="select" id="injection-cat" name="catId" required>
+                  ${renderCatOptions(formCatId)}
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="injection-name">주사명</label>
+                <input class="control" id="injection-name" name="name" value="${escapeAttr(editingPlan?.name || "인슐린")}" placeholder="예: 인슐린" required />
+              </div>
+              <div class="form-field">
+                <label for="injection-dose">기본 주사량</label>
+                <input class="control" id="injection-dose" name="doseAmount" type="number" min="0" step="0.01" inputmode="decimal" value="${escapeAttr(editingPlan?.doseAmount ?? "")}" placeholder="예: 1.5" required />
+              </div>
+              <div class="form-field">
+                <label for="injection-unit">단위</label>
+                <select class="select" id="injection-unit" name="doseUnit">
+                  ${renderOptions(["U", "ml", "mg", "기타"], editingPlan?.doseUnit || "U")}
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="injection-site">주사 위치/방법</label>
+                <input class="control" id="injection-site" name="site" value="${escapeAttr(editingPlan?.site || "피하")}" placeholder="예: 피하, 목덜미, 옆구리" />
+              </div>
+              <div class="form-field">
+                <label for="injection-times">하루 횟수</label>
+                <select class="select" id="injection-times" name="timesPerDay">
+                  ${renderNumberOptions([
+                    { value: 1, label: "1회" },
+                    { value: 2, label: "2회" },
+                    { value: 3, label: "3회" },
+                    { value: 4, label: "4회" }
+                  ], editingPlan?.timesPerDay || 2)}
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="injection-days">반복 간격</label>
+                <select class="select" id="injection-days" name="intervalDays">
+                  ${renderNumberOptions([
+                    { value: 1, label: "매일" },
+                    { value: 2, label: "이틀마다" },
+                    { value: 3, label: "3일마다" },
+                    { value: 7, label: "매주" }
+                  ], editingPlan?.intervalDays || 1)}
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="injection-time">첫 시간</label>
+                <input class="control" id="injection-time" name="firstTime" type="time" value="${escapeAttr(editingPlan?.times?.[0] || "08:00")}" required />
+              </div>
+              <div class="form-field">
+                <label for="injection-start">시작일</label>
+                <input class="control" id="injection-start" name="startDate" type="date" value="${escapeAttr(editingPlan?.startDate || todayISO())}" required />
+              </div>
+              <div class="form-field">
+                <label for="injection-end">종료일</label>
+                <input class="control" id="injection-end" name="endDate" type="date" min="${escapeAttr(editingPlan?.startDate || todayISO())}" value="${escapeAttr(editingPlan?.endDate || "")}" />
+              </div>
+              <div class="form-field full">
+                <label for="injection-note">메모</label>
+                <textarea class="textarea" id="injection-note" name="notes" placeholder="식전/식후, 혈당 기준, 병원 지시사항">${escapeHTML(editingPlan?.notes || "")}</textarea>
+              </div>
+            </div>
+            <button class="btn primary" type="submit" ${formCatId ? "" : "disabled"}>${editingPlan ? "스케줄 수정" : "스케줄 저장"}</button>
+          </form>
+          <div class="notice" style="margin-top: 14px">
+            인슐린 종류, 용량, 증량·감량 기준은 담당 수의사 지시를 우선하세요. 이 메뉴는 실제 투여량을 빠짐없이 남기기 위한 기록 도구입니다.
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-inner">
+          <div class="panel-head">
+            <div>
+              <h2>예정 주사</h2>
+              <p>완료할 때 실제 투여량을 조정해 저장할 수 있습니다.</p>
+            </div>
+          </div>
+          ${renderCollapsibleTimeline(upcoming, renderInjectionOccurrence, "예정된 주사 일정이 없습니다.")}
+        </div>
+      </section>
+    </div>
+
+    <section class="panel" style="margin-top: 16px">
+      <div class="panel-inner">
+        <div class="panel-head">
+          <div>
+            <h2>등록된 주사 계획</h2>
+            <p>주사량이 자주 달라지는 계획도 기본값만 정해두고 완료 때 수정할 수 있습니다.</p>
+          </div>
+        </div>
+        ${
+          plans.length
+            ? `<div class="grid three">${plans.map(renderInjectionPlan).join("")}</div>`
+            : `<div class="empty">등록된 주사 계획이 없습니다.</div>`
+        }
+      </div>
+    </section>
+  `;
+}
+
+function renderInjectionPlan(plan) {
+  const cat = state.cats.find((item) => item.id === plan.catId);
+  const period = plan.endDate ? `${plan.startDate} - ${plan.endDate}` : `${plan.startDate}부터`;
+  const editing = state.editingInjectionPlanId === plan.id;
+  return `
+    <article class="item ${editing ? "is-active" : ""}">
+      <div class="item-head">
+        <div>
+          <h3>${escapeHTML(plan.name)}</h3>
+          <p>${cat ? escapeHTML(cat.name) : "삭제된 고양이"} · 기본 ${formatNumber(plan.doseAmount, 2)} ${escapeHTML(plan.doseUnit || "U")} · ${plan.intervalDays === 1 ? "매일" : `${plan.intervalDays}일마다`}</p>
+          <div class="chips">
+            <span class="chip hot">${escapeHTML(plan.site || "주사")}</span>
+            <span class="chip blue">${period}</span>
+            ${plan.times.map((time) => `<span class="chip">${time}</span>`).join("")}
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn small ${editing ? "primary" : "secondary"}" data-action="edit-injection-plan" data-id="${escapeAttr(plan.id)}">${editing ? "수정 중" : "수정"}</button>
+          <button class="btn small danger" data-action="delete-injection-plan" data-id="${escapeAttr(plan.id)}">삭제</button>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderInjectionOccurrence(item) {
+  const done = isInjectionCompleted(item.plan.id, item.date, item.time);
+  const log = getInjectionLog(item.plan.id, item.date, item.time);
+  const logKey = getCareLogKey(item.plan.id, item.date, item.time);
+  return `
+    <div class="timeline-row injection-row">
+      <div class="time-badge">${item.date.slice(5)}<br />${item.time}</div>
+      <div>
+        <strong>${escapeHTML(item.cat.name)} · ${escapeHTML(item.plan.name)}</strong>
+        <p>${escapeHTML(item.plan.site || "주사")} · 기본 ${formatNumber(item.plan.doseAmount, 2)} ${escapeHTML(item.plan.doseUnit || "U")}${log ? ` · 기록 ${formatNumber(log.doseAmount, 2)} ${escapeHTML(log.doseUnit || item.plan.doseUnit || "U")}` : ""}${item.plan.notes ? ` · ${escapeHTML(item.plan.notes)}` : ""}</p>
+      </div>
+      <label class="timeline-dose-input">
+        <span>실제</span>
+        <input class="control" type="number" min="0" step="0.01" inputmode="decimal" value="${escapeAttr(log?.doseAmount ?? item.plan.doseAmount ?? "")}" data-injection-dose="${escapeAttr(logKey)}" ${done ? "disabled" : ""} />
+        <em>${escapeHTML(item.plan.doseUnit || "U")}</em>
+      </label>
+      <button
+        class="btn small ${done ? "secondary" : "primary"}"
+        data-action="${done ? "undo-injection-complete" : "complete-injection"}"
+        data-plan-id="${escapeAttr(item.plan.id)}"
+        data-date="${escapeAttr(item.date)}"
+        data-time="${escapeAttr(item.time)}"
+        data-dose-input="${escapeAttr(logKey)}"
       >
         ${done ? "되돌리기" : "완료"}
       </button>
@@ -2620,6 +3574,7 @@ function renderCollapsibleTimeline(items, renderer, emptyText, options = {}) {
 }
 
 function renderCareOccurrence(item) {
+  if (item.kind === "injection") return renderInjectionOccurrence(item);
   if (item.kind === "medication") return renderMedicationOccurrence(item);
   return renderOccurrence(item);
 }
@@ -3678,9 +4633,12 @@ function renderReportRoutines(cat) {
   const medicationPlans = state.medicationPlans.filter(
     (plan) => user && plan.userId === user.id && plan.catId === cat.id && plan.active !== false
   );
+  const injectionPlans = state.injectionPlans.filter(
+    (plan) => user && plan.userId === user.id && plan.catId === cat.id && plan.active !== false
+  );
   return `
     <section class="report-section">
-      <h3>수액·투약 루틴</h3>
+      <h3>수액·주사·투약 루틴</h3>
       <h4>수액</h4>
       ${renderReportTable(
         ["스케줄", "종류", "용량/주기", "시간", "메모"],
@@ -3696,6 +4654,21 @@ function renderReportRoutines(cat) {
           `
         ),
         "등록된 수액 계획이 없습니다."
+      )}
+      <h4>주사</h4>
+      ${renderReportTable(
+        ["주사명", "기본량", "시간", "기간/메모"],
+        injectionPlans.map(
+          (plan) => `
+            <tr>
+              <td>${escapeHTML(plan.name)}</td>
+              <td>${formatNumber(plan.doseAmount, 2)} ${escapeHTML(plan.doseUnit || "U")} · ${escapeHTML(plan.site || "주사")}</td>
+              <td>${plan.times.map(escapeHTML).join(", ")}</td>
+              <td>${escapeHTML(plan.startDate)}${plan.endDate ? `-${escapeHTML(plan.endDate)}` : "부터"}${plan.notes ? ` · ${escapeHTML(plan.notes)}` : ""}</td>
+            </tr>
+          `
+        ),
+        "등록된 주사 계획이 없습니다."
       )}
       <h4>투약·영양제</h4>
       ${renderReportTable(
@@ -4571,6 +5544,7 @@ function handleAction(actionName, element) {
   if (actionName === "edit-cat") {
     state.editingCatId = element.dataset.id;
     state.activeCatId = element.dataset.id;
+    clearCatPhotoDraft();
     saveState();
     render();
     return;
@@ -4578,7 +5552,16 @@ function handleAction(actionName, element) {
 
   if (actionName === "cancel-cat-edit") {
     state.editingCatId = null;
+    clearCatPhotoDraft();
     saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "remove-cat-photo") {
+    const form = element.closest("form[data-form='cat']");
+    const catId = form?.querySelector("[name='id']")?.value || "";
+    catPhotoDraft = { catId, dataUrl: "", removed: true };
     render();
     return;
   }
@@ -4592,6 +5575,10 @@ function handleAction(actionName, element) {
     state.fluidLogs = state.fluidLogs.filter((log) =>
       state.fluidPlans.some((plan) => plan.id === log.planId)
     );
+    state.injectionPlans = state.injectionPlans.filter((item) => item.catId !== cat.id);
+    state.injectionLogs = state.injectionLogs.filter((log) =>
+      state.injectionPlans.some((plan) => plan.id === log.planId)
+    );
     state.medicationPlans = state.medicationPlans.filter((item) => item.catId !== cat.id);
     state.medicationLogs = state.medicationLogs.filter((log) =>
       state.medicationPlans.some((plan) => plan.id === log.planId)
@@ -4603,6 +5590,9 @@ function handleAction(actionName, element) {
     if (state.editingCatId === cat.id) state.editingCatId = null;
     if (state.editingFluidPlanId && !state.fluidPlans.some((plan) => plan.id === state.editingFluidPlanId)) {
       state.editingFluidPlanId = null;
+    }
+    if (state.editingInjectionPlanId && !state.injectionPlans.some((plan) => plan.id === state.editingInjectionPlanId)) {
+      state.editingInjectionPlanId = null;
     }
     if (state.editingMedicationPlanId && !state.medicationPlans.some((plan) => plan.id === state.editingMedicationPlanId)) {
       state.editingMedicationPlanId = null;
@@ -4636,6 +5626,33 @@ function handleAction(actionName, element) {
   if (actionName === "cancel-fluid-edit") {
     state.editingFluidPlanId = null;
     saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "edit-injection-plan") {
+    const plan = state.injectionPlans.find((item) => item.id === element.dataset.id);
+    if (!plan) return;
+    state.editingInjectionPlanId = plan.id;
+    state.activeCatId = plan.catId;
+    saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "cancel-injection-edit") {
+    state.editingInjectionPlanId = null;
+    saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "delete-injection-plan") {
+    state.injectionPlans = state.injectionPlans.filter((plan) => plan.id !== element.dataset.id);
+    state.injectionLogs = state.injectionLogs.filter((log) => log.planId !== element.dataset.id);
+    if (state.editingInjectionPlanId === element.dataset.id) state.editingInjectionPlanId = null;
+    saveState();
+    showToast("주사 계획을 삭제했습니다.");
     render();
     return;
   }
@@ -4709,6 +5726,56 @@ function handleAction(actionName, element) {
     );
     saveState();
     showToast("수액 완료 기록을 되돌렸습니다.");
+    render();
+    return;
+  }
+
+  if (actionName === "complete-injection") {
+    const user = requireUser();
+    if (!user) return;
+    const planId = element.dataset.planId;
+    const date = element.dataset.date;
+    const time = element.dataset.time;
+    const plan = state.injectionPlans.find((item) => item.id === planId && item.userId === user.id);
+    if (!plan) return;
+    const doseInputKey = element.dataset.doseInput || getCareLogKey(planId, date, time);
+    const input = Array.from(document.querySelectorAll("[data-injection-dose]")).find(
+      (candidate) => candidate.dataset.injectionDose === doseInputKey
+    );
+    const doseAmount = toNumber(input?.value ?? plan.doseAmount);
+    if (doseAmount <= 0) {
+      showToast("실제 주사량을 입력해주세요.");
+      return;
+    }
+    if (!isInjectionCompleted(planId, date, time)) {
+      state.injectionLogs.push({
+        id: uid("injlog"),
+        userId: user.id,
+        planId,
+        date,
+        time,
+        doseAmount,
+        doseUnit: plan.doseUnit || "U",
+        completedAt: new Date().toISOString()
+      });
+    }
+    saveState();
+    showToast("주사 완료 기록을 남겼습니다.");
+    render();
+    return;
+  }
+
+  if (actionName === "undo-injection-complete") {
+    const user = requireUser();
+    if (!user) return;
+    const planId = element.dataset.planId;
+    const date = element.dataset.date;
+    const time = element.dataset.time;
+    state.injectionLogs = state.injectionLogs.filter(
+      (log) => !(log.userId === user.id && log.planId === planId && log.date === date && log.time === time)
+    );
+    saveState();
+    showToast("주사 완료 기록을 되돌렸습니다.");
     render();
     return;
   }
@@ -4856,6 +5923,88 @@ function handleAction(actionName, element) {
     return;
   }
 
+  if (actionName === "toggle-menu-help") {
+    const helpId = element.dataset.helpId || state.activeTab;
+    state.openMenuHelpId = state.openMenuHelpId === helpId ? "" : helpId;
+    saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "select-inpatient") {
+    state.activeInpatientId = element.dataset.id || state.activeInpatientId;
+    state.inpatientMode = "chart";
+    saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "set-inpatient-status") {
+    state.inpatientStatus = element.dataset.status || "current";
+    state.inpatientMode = state.inpatientStatus === "done" ? "list" : state.inpatientMode;
+    saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "set-inpatient-filter") {
+    const filter = element.dataset.filter;
+    const value = element.dataset.value || "all";
+    if (filter === "species") state.inpatientSpecies = value;
+    if (filter === "role") state.inpatientRole = value;
+    if (filter === "ward") state.inpatientWard = value;
+    saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "toggle-inpatient-mode") {
+    state.inpatientMode = state.inpatientMode === "list" ? "chart" : "list";
+    saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "prepare-inpatient-cell") {
+    state.activeInpatientId = element.dataset.patientId || state.activeInpatientId;
+    state.quickInputKey = element.dataset.rowKey || state.quickInputKey;
+    state.quickInputHour = Number(element.dataset.hour);
+    saveState();
+    render();
+    requestAnimationFrame(() => {
+      document.querySelector(".quick-value-input")?.focus();
+    });
+    return;
+  }
+
+  if (actionName === "set-quick-hour") {
+    state.quickInputHour = Number(element.dataset.hour);
+    saveState();
+    render();
+    return;
+  }
+
+  if (actionName === "append-quick-value") {
+    const input = document.querySelector(".quick-value-input");
+    if (!input) return;
+    const value = element.dataset.value === "-/+/." ? "." : element.dataset.value || "";
+    input.value = `${input.value || ""}${value}`;
+    input.focus();
+    return;
+  }
+
+  if (actionName === "clear-inpatient-cell") {
+    const patient = getActiveInpatient();
+    if (!patient) return;
+    state.inpatientEntries = state.inpatientEntries.filter(
+      (entry) => !(entry.patientId === patient.id && entry.rowKey === state.quickInputKey && entry.hour === state.quickInputHour)
+    );
+    saveState();
+    showToast("선택한 칸을 초기화했습니다.");
+    render();
+    return;
+  }
+
   if (actionName === "print-report") {
     const form = document.querySelector('form[data-form="report-settings"]');
     if (form) applyReportSettingsForm(form);
@@ -4930,6 +6079,46 @@ async function handleForm(formName, form) {
   if (formName === "report-settings") {
     applyReportSettingsForm(form);
     showToast("진료 리포트를 갱신했습니다.");
+    render();
+    return;
+  }
+
+  if (formName === "inpatient-entry") {
+    const patientId = String(data.get("patientId") || state.activeInpatientId);
+    const rowKey = String(data.get("rowKey") || state.quickInputKey);
+    const hour = Math.min(23, Math.max(0, Number(data.get("hour")) || 0));
+    const value = String(data.get("value") || "").trim();
+    const staff = String(data.get("staff") || "").trim();
+    if (!value) {
+      showToast("입력할 결과를 적어주세요.");
+      render();
+      return;
+    }
+    const existing = state.inpatientEntries.find(
+      (entry) => entry.patientId === patientId && entry.rowKey === rowKey && entry.hour === hour
+    );
+    if (existing) {
+      Object.assign(existing, {
+        value,
+        staff,
+        updatedAt: new Date().toISOString()
+      });
+    } else {
+      state.inpatientEntries.push({
+        id: uid("ipentry"),
+        patientId,
+        rowKey,
+        hour,
+        value,
+        staff,
+        createdAt: new Date().toISOString()
+      });
+    }
+    state.activeInpatientId = patientId;
+    state.quickInputKey = rowKey;
+    state.quickInputHour = hour;
+    saveState();
+    showToast("입원 차트에 기록했습니다.");
     render();
     return;
   }
@@ -5100,6 +6289,7 @@ async function handleForm(formName, form) {
       neutered: String(data.get("neutered")),
       activity: String(data.get("activity")),
       health: data.getAll("health").map(String),
+      photoDataUrl: getSubmittedCatPhotoDataUrl(existingCat),
       createdAt: new Date().toISOString()
     };
     if (existingCat) {
@@ -5113,6 +6303,7 @@ async function handleForm(formName, form) {
     }
     state.activeCatId = catData.id;
     state.editingCatId = null;
+    clearCatPhotoDraft();
     saveState();
     showToast(existingCat ? `${catData.name} 프로필을 수정했습니다.` : `${catData.name} 프로필을 추가했습니다.`);
     render();
@@ -5173,6 +6364,73 @@ async function handleForm(formName, form) {
     });
     saveState();
     showToast("수액 스케줄을 저장했습니다.");
+    render();
+    return;
+  }
+
+  if (formName === "injection-plan") {
+    const user = requireUser();
+    if (!user) return;
+    const editingPlanId = String(data.get("id") || "");
+    const existingPlan = editingPlanId
+      ? state.injectionPlans.find((plan) => plan.id === editingPlanId && plan.userId === user.id)
+      : null;
+    if (editingPlanId && !existingPlan) {
+      state.editingInjectionPlanId = null;
+      saveState();
+      showToast("수정할 주사 계획을 찾지 못했습니다.");
+      render();
+      return;
+    }
+    const times = buildTimes(String(data.get("firstTime")), toNumber(data.get("timesPerDay")));
+    const doseAmount = toNumber(data.get("doseAmount"));
+    if (doseAmount <= 0) {
+      showToast("기본 주사량을 입력해주세요.");
+      render();
+      return;
+    }
+    const startDate = String(data.get("startDate"));
+    const endDate = String(data.get("endDate") || "");
+    if (endDate && endDate < startDate) {
+      showToast("종료일은 시작일 이후로 선택해주세요.");
+      render();
+      return;
+    }
+    const planData = {
+      userId: user.id,
+      catId: String(data.get("catId")),
+      name: String(data.get("name")).trim(),
+      doseAmount,
+      doseUnit: String(data.get("doseUnit") || "U"),
+      site: String(data.get("site") || "").trim(),
+      timesPerDay: toNumber(data.get("timesPerDay")),
+      intervalDays: toNumber(data.get("intervalDays")),
+      times,
+      startDate,
+      endDate,
+      notes: String(data.get("notes") || "").trim(),
+      active: true
+    };
+    if (existingPlan) {
+      Object.assign(existingPlan, {
+        ...planData,
+        createdAt: existingPlan.createdAt,
+        updatedAt: new Date().toISOString()
+      });
+      state.activeCatId = planData.catId;
+      state.editingInjectionPlanId = null;
+      saveState();
+      showToast("주사 스케줄을 수정했습니다.");
+      render();
+      return;
+    }
+    state.injectionPlans.push({
+      id: uid("inj"),
+      ...planData,
+      createdAt: new Date().toISOString()
+    });
+    saveState();
+    showToast("주사 스케줄을 저장했습니다.");
     render();
     return;
   }
@@ -5841,6 +7099,90 @@ function focusMedicationForm() {
   });
 }
 
+async function handleCatPhotoUpload(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    showToast("이미지 파일만 등록할 수 있습니다.");
+    input.value = "";
+    return;
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    showToast("사진은 8MB 이하 파일로 선택해주세요.");
+    input.value = "";
+    return;
+  }
+
+  const form = input.closest("form[data-form='cat']");
+  const catId = form?.querySelector("[name='id']")?.value || "";
+
+  try {
+    const dataUrl = await compressCatPhoto(file);
+    catPhotoDraft = { catId, dataUrl, removed: false };
+    showToast("사진을 프로필용으로 압축했습니다. 저장 버튼을 눌러 반영해주세요.");
+    render();
+  } catch (error) {
+    console.error("고양이 사진 처리 실패", error);
+    showToast("사진을 읽지 못했습니다. 다른 이미지 파일로 다시 시도해주세요.");
+    input.value = "";
+  }
+}
+
+async function compressCatPhoto(file) {
+  const image = await loadImageFromFile(file);
+  const scale = Math.min(CAT_PHOTO_MAX_SIZE / image.naturalWidth, CAT_PHOTO_MAX_SIZE / image.naturalHeight, 1);
+  const width = Math.max(1, Math.round(image.naturalWidth * scale));
+  const height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#fffaf2";
+  context.fillRect(0, 0, width, height);
+  context.drawImage(image, 0, 0, width, height);
+
+  let fallbackBlob = null;
+  for (const quality of [0.82, 0.72, 0.62]) {
+    const blob = await canvasToBlob(canvas, CAT_PHOTO_MIME_TYPE, quality);
+    if (!blob) continue;
+    fallbackBlob = blob;
+    if (blob.size <= CAT_PHOTO_MAX_BYTES) return blobToDataUrl(blob);
+  }
+  if (fallbackBlob) return blobToDataUrl(fallbackBlob);
+  return canvas.toDataURL(CAT_PHOTO_MIME_TYPE, 0.72);
+}
+
+function loadImageFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    image.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("이미지를 불러오지 못했습니다."));
+    };
+    image.src = objectUrl;
+  });
+}
+
+function canvasToBlob(canvas, mimeType, quality) {
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, mimeType, quality);
+  });
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error || new Error("이미지를 변환하지 못했습니다."));
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function handleLabPdfUpload(input, { force = false } = {}) {
   const file = input?.files?.[0];
   if (!file) {
@@ -6206,9 +7548,39 @@ function getUpcomingMedicationOccurrences({ limit = 12, catId = "" } = {}) {
     .slice(0, limit);
 }
 
+function getUpcomingInjectionOccurrences({ limit = 12, catId = "" } = {}) {
+  const user = currentUser();
+  if (!user) return [];
+  const today = new Date(`${todayISO()}T00:00:00`);
+  const cats = getUserCats();
+  const catIds = new Set(cats.map((cat) => cat.id));
+  const items = [];
+
+  state.injectionPlans
+    .filter((plan) => plan.userId === user.id && plan.active !== false && catIds.has(plan.catId) && (!catId || plan.catId === catId))
+    .forEach((plan) => {
+      const cat = cats.find((item) => item.id === plan.catId);
+      if (!cat) return;
+      for (let day = 0; day < 21; day += 1) {
+        const date = addDaysISO(today, day);
+        const diff = daysBetween(plan.startDate, date);
+        if (diff < 0 || diff % plan.intervalDays !== 0) continue;
+        if (plan.endDate && date > plan.endDate) continue;
+        plan.times.forEach((time) => {
+          items.push({ kind: "injection", kindLabel: "주사", plan, cat, date, time });
+        });
+      }
+    });
+
+  return items
+    .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`))
+    .slice(0, limit);
+}
+
 function getUpcomingCareOccurrences({ limit = 12, catId = "" } = {}) {
   return [
     ...getUpcomingOccurrences({ limit: 30, catId }),
+    ...getUpcomingInjectionOccurrences({ limit: 30, catId }),
     ...getUpcomingMedicationOccurrences({ limit: 30, catId })
   ]
     .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`))
@@ -6227,8 +7599,25 @@ function isMedicationCompleted(planId, date, time) {
   );
 }
 
+function isInjectionCompleted(planId, date, time) {
+  return state.injectionLogs.some(
+    (log) => log.planId === planId && log.date === date && log.time === time
+  );
+}
+
+function getInjectionLog(planId, date, time) {
+  return state.injectionLogs.find(
+    (log) => log.planId === planId && log.date === date && log.time === time
+  ) || null;
+}
+
+function getCareLogKey(planId, date, time) {
+  return `${planId}-${date}-${time}`.replace(/[^a-zA-Z0-9_-]/g, "-");
+}
+
 function isCareCompleted(item) {
   if (!item) return false;
+  if (item.kind === "injection") return isInjectionCompleted(item.plan.id, item.date, item.time);
   if (item.kind === "medication") return isMedicationCompleted(item.plan.id, item.date, item.time);
   return isFluidCompleted(item.plan.id, item.date, item.time);
 }
@@ -6646,6 +8035,23 @@ function startDemo() {
       active: true,
       createdAt: new Date().toISOString()
     });
+    state.injectionPlans.push({
+      id: uid("inj"),
+      userId: user.id,
+      catId: cat.id,
+      name: "인슐린",
+      doseAmount: 1,
+      doseUnit: "U",
+      site: "피하",
+      timesPerDay: 2,
+      intervalDays: 1,
+      times: ["08:00", "20:00"],
+      startDate: todayISO(),
+      endDate: "",
+      notes: "당뇨묘 기록 예시",
+      active: true,
+      createdAt: new Date().toISOString()
+    });
   } else if (cat.name === "나무") {
     cat.name = "신이";
   }
@@ -6715,6 +8121,8 @@ function exportData() {
         cats: state.cats.filter((cat) => cat.userId === user.id),
         fluidPlans: state.fluidPlans.filter((plan) => plan.userId === user.id),
         fluidLogs: state.fluidLogs.filter((log) => log.userId === user.id),
+        injectionPlans: state.injectionPlans.filter((plan) => plan.userId === user.id),
+        injectionLogs: state.injectionLogs.filter((log) => log.userId === user.id),
         medicationPlans: state.medicationPlans.filter((plan) => plan.userId === user.id),
         medicationLogs: state.medicationLogs.filter((log) => log.userId === user.id),
         symptomLogs: state.symptomLogs.filter((log) => log.userId === user.id),
@@ -6773,6 +8181,8 @@ function removeUserData(userId) {
   state.cats = state.cats.filter((cat) => cat.userId !== userId);
   state.fluidPlans = state.fluidPlans.filter((plan) => plan.userId !== userId);
   state.fluidLogs = state.fluidLogs.filter((log) => log.userId !== userId);
+  state.injectionPlans = state.injectionPlans.filter((plan) => plan.userId !== userId);
+  state.injectionLogs = state.injectionLogs.filter((log) => log.userId !== userId);
   state.medicationPlans = state.medicationPlans.filter((plan) => plan.userId !== userId);
   state.medicationLogs = state.medicationLogs.filter((log) => log.userId !== userId);
   state.symptomLogs = state.symptomLogs.filter((log) => log.userId !== userId);
@@ -6796,6 +8206,9 @@ function removeUserData(userId) {
   }
   if (state.editingFluidPlanId && !state.fluidPlans.some((plan) => plan.id === state.editingFluidPlanId)) {
     state.editingFluidPlanId = null;
+  }
+  if (state.editingInjectionPlanId && !state.injectionPlans.some((plan) => plan.id === state.editingInjectionPlanId)) {
+    state.editingInjectionPlanId = null;
   }
   if (state.editingMedicationPlanId && !state.medicationPlans.some((plan) => plan.id === state.editingMedicationPlanId)) {
     state.editingMedicationPlanId = null;
