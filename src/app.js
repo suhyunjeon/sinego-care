@@ -5,7 +5,6 @@ const REMOTE_SAVE_DELAY_MS = 800;
 
 const tabs = [
   { id: "dashboard", label: "홈" },
-  { id: "inpatient", label: "입원차트" },
   { id: "cats", label: "고양이" },
   { id: "fluid", label: "수액" },
   { id: "injection", label: "주사" },
